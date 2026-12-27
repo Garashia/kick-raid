@@ -1,4 +1,4 @@
-import {View} from './view.js';
+import {View} from './view.js?v=2';
 import * as rules from './match.js';
 import {icon,stars,pad,btn,pages} from './ui.js';
 import {audio} from './audio.js';
@@ -346,11 +346,21 @@ function loop(now){
   }
   view.draw(m,{aim},quiet&&!m?0:dt);
 }
-try{
-  view=new View($('pitch'),$('fx'));bind();sound();menu();
+async function boot(){
+  const canvas=$('pitch');
+  const options={antialias:true,alpha:false,powerPreference:'high-performance'};
+  const gfx=canvas.getContext('webgl2',options)||canvas.getContext('webgl',options);
+  let light=null;
+  if(!gfx){
+    const {loadLight}=await import('./light.js');
+    light=await loadLight(canvas);
+    canvas.setAttribute('aria-label','サッカーピッチ（軽量表示）');
+  }
+  view=new View(canvas,$('fx'),light);bind();sound();menu();
   view.draw(null,{},0);$('load').hidden=true;requestAnimationFrame(loop);
-}catch(err){
-  console.error(err);
-  $('load').innerHTML='<b>3D画面を起動できませんでした</b><p>WebGL対応のブラウザで開いてください。</p><button class="slate" onclick="location.reload()">再読み込み</button>';
-  $('load').style.font='bold 15px sans-serif';
 }
+boot().catch(err=>{
+  console.error(err);
+  $('load').innerHTML='<b>ゲームを起動できませんでした</b><p>通信環境を確認して、もう一度お試しください。</p><button class="slate" onclick="location.reload()">再読み込み</button>';
+  $('load').style.font='bold 15px sans-serif';
+});
