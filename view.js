@@ -24,11 +24,14 @@ function sky(){
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return tex;
 }
 export class View{
-  constructor(canvas,overlay){
+  constructor(canvas,overlay,light=null){
     this.canvas=canvas;this.over=overlay;this.ctx=overlay.getContext('2d');
+    this.cam=new T.PerspectiveCamera(42,1,.1,160);
+    this.fx=[];this.trail=[];this.menustate=true;this.t=0;this.light=light;
+    if(light){this.resize();return}
     const rend=this.rend=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
     rend.outputColorSpace=T.SRGBColorSpace;
-    const scene=this.scene=new T.Scene(); this.cam=new T.PerspectiveCamera(42,1,.1,160);
+    const scene=this.scene=new T.Scene();
     scene.background=sky();
     scene.add(new T.HemisphereLight(0xffffff,0xaaaaff,2.0));
     const sun=new T.DirectionalLight(0xfff4e2,2.1);sun.position.set(-7,12,5);scene.add(sun);
@@ -52,12 +55,13 @@ export class View{
     });
     this.selected=new T.Mesh(new T.RingGeometry(.86,.97,40).rotateX(-PI/2),material(0xfff135));
     scene.add(this.selected);
-    this.fx=[];this.trail=[];this.menustate=true;this.t=0;this.resize();
+    this.resize();
   }
   resize(){
     this.w=innerWidth;this.h=innerHeight;
     this.dpr=Math.min(2,devicePixelRatio,Math.sqrt(2600000/(this.w*this.h)));
-    this.rend.setPixelRatio(this.dpr); this.rend.setSize(this.w,this.h,false);
+    if(this.light)this.light.resize(this.w,this.h,this.dpr);
+    else{this.rend.setPixelRatio(this.dpr); this.rend.setSize(this.w,this.h,false)}
     this.over.width=this.w*this.dpr;this.over.height=this.h*this.dpr;
     this.ctx.setTransform(this.dpr,0,0,this.dpr,0,0);
     this.camera(this.menustate);
@@ -154,8 +158,7 @@ export class View{
     const side=m.flight?0:.52;
     this.place(ball,b.x+side,b.y,b.z+side*.37,0,1.06);
     if(m.phase==='play')ball.rotation.x-=dt*(m.flight?18:m.holder.run*6);
-    if(m.flight&&m.phase==='play')this.trail.push({p:this.at(b.x,b.y,b.z),age:0});
-    this.trail=this.trail.filter(e=>(e.age+=dt)<.18);
+
   }
   burst(pos,txt,col=aqua){
     this.fx.push({p:this.at(pos.x,1.6,pos.z),txt,col,t:0});
@@ -254,9 +257,19 @@ export class View{
   draw(m,s,dt){
     const home=!m;
     if(home!==this.menustate){this.camera(home);this.fx=[];this.trail=[]}
-    this.t+=dt; this.stadium(this.t);
-    if(home)this.home();else this.match(m,dt);
-    this.rend.render(this.scene,this.cam);this.ctx.clearRect(0,0,this.w,this.h);
+    this.t+=dt;
+    if(this.light)this.light.draw(this,m);
+    else{
+      this.stadium(this.t);
+      if(home)this.home();else this.match(m,dt);
+      this.rend.render(this.scene,this.cam);
+    }
+    if(m?.flight&&m.phase==='play'){
+      const b=m.ball;
+      this.trail.push({p:this.at(b.x,b.y,b.z),age:0});
+    }
+    this.trail=this.trail.filter(e=>(e.age+=dt)<.18);
+    this.ctx.clearRect(0,0,this.w,this.h);
     if(home)this.sparkles(false);
     else{
       this.tracks(m,s);
