@@ -146,8 +146,14 @@ dialog .card{padding:10px;width:100%;margin:4px 0;gap:10px}
 .apBars{display:flex;gap:3px;height:7px;transform:skew(-13deg)}
 .apBars i{flex:1;min-width:4px;background:#2f405b;border-radius:1px}
 .apBars .on{background:var(--cyan)}
-.apBars .out{background:repeating-linear-gradient(-48deg,#ffad4d 0 4px,#583325 4px 6px)}
+.apBars .out{background:repeating-linear-gradient(-48deg,#ffb34f 0 4px,#633626 4px 6px)}
 .apBars .in{background:#acff61}
+/* The hatched cost can still be counted at the dimmest point. */
+@keyframes apSpend{0%,12%,100%{opacity:1}56%{opacity:.43}}
+@media (prefers-reduced-motion:no-preference){
+ .apBars .out{box-shadow:0 0 5px #ff982b80;animation:apSpend 1.2s ease-in-out infinite}
+ body:has(dialog[open]) #charge .apBars .out{animation-play-state:paused}
+}
 .apExtra{font-size:12px;color:#c2eaff;line-height:1.5;margin-top:4px}
 #panel .card .apLine{margin-top:6px}
 #panel .card .apFlow{font-size:14px}
@@ -228,7 +234,9 @@ dialog .card{padding:10px;width:100%;margin:4px 0;gap:10px}
 .lBlue{--c:#4bc4ff}.lRed{--c:#ff5671}.lWhite{--c:white}.lPad{--c:#bcff56}
 .mapLegend .lRisk:before{border-radius:1px;background:repeating-linear-gradient(-45deg,#cb535f 0 2px,#782742 2px 4px)}
 #mapIntel{background:#081831;border-radius:9px;padding:9px 11px;border:1px solid #344562}
-.focusLine{border-bottom:1px solid #334969;padding-bottom:6px}
+.focusLine{position:relative;border-bottom:1px solid #334969;padding-bottom:6px}
+.focusLine .apBars{position:absolute;left:1px;right:1px;bottom:-3px;height:5px}
+.focusLine:has(.apBars){margin-bottom:7px}
 .focusLine .portrait{width:44px;height:44px}
 .focusLine b{font:900 15px system-ui}
 .focusLine small{color:var(--muted);font-size:12px}
@@ -264,3 +272,52 @@ dialog .card{padding:10px;width:100%;margin:4px 0;gap:10px}
  #mapIntel{grid-row:5}#mapOrder{grid-row:6}
 }
 @media(max-height:420px) and (orientation:landscape){.mapHead button.mapClose{min-height:32px}.mapHead small{font-size:15px}.mapSide{gap:6px}.mapTabs button{min-height:34px}}
+
+/* Three stable positions, with page controls outside the moving strip. */
+#deck .team{container-type:inline-size;flex-basis:445px;max-width:555px}
+#deck .team .browse{flex:0 0 clamp(32px,10cqw,44px);padding:0;color:var(--cyan)}
+#deck .team .browse svg{height:24px;width:24px}
+#deck .team .all{flex:0 0 clamp(48px,15cqw,66px);padding:0 2px}
+.squadWindow{min-width:0;flex:1;position:relative;touch-action:pan-y;overflow:hidden;margin:0 -2px;padding:0 2px}
+.players{display:flex;gap:5px;height:calc(100% - 8px);justify-content:center}
+#deck .players .player{grid-template-columns:51% 49%;grid-template-rows:minmax(0,1fr) 7px;padding:1px 4px 6px;gap:0;touch-action:pan-y}
+#deck .players .player:focus-visible{outline-offset:-3px}
+#deck .players .player .portrait{max-height:100%;object-fit:contain}
+#deck .players .player .meter i{height:6px}
+.players .ball{top:3px;right:2px}
+.pages{position:absolute;bottom:0;height:3px;display:flex;justify-content:center;gap:4px;width:100%;pointer-events:none}
+.pages i{background:#546783;border-radius:3px;width:12px}
+.pages .here{background:var(--cyan)}
+@keyframes slideSquad{from{transform:translateX(var(--entry));opacity:.36}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ .players.slideLeft{--entry:18%}
+ .players.slideRight{--entry:-18%}
+ .players:is(.slideLeft,.slideRight){animation:slideSquad .17s ease-out}
+}
+@media(orientation:landscape) and (max-width:920px){
+ #deck .team{flex-basis:308px}
+ #deck .commands:not(.full){flex-basis:350px}
+}
+@container (max-width:405px){
+ #deck .players .player{padding:0 2px 5px;grid-template-rows:minmax(0,1fr) 6px}
+ #deck .players .player b{font-size:20px}
+ #deck .players .player small{font-size:12px}
+ .players .ball{width:10px;height:10px;right:1px}
+}
+@container (max-width:340px){
+ .players{gap:3px}
+ #deck .players .player b{font-size:17px}
+ #deck .players .player small{font-size:10px}
+ #deck .players .player .meter{gap:1px}
+ #deck .players .player .meter i{height:5px}
+ #deck .team .all small{font-size:10px}
+ .players .ball{width:9px;height:9px}
+}
+@container (max-width:290px){
+ #deck .team .browse{flex-basis:28px}
+ #deck .team .all{flex-basis:40px}
+ #deck .team .all small{font-size:10px}
+ #deck .players .player{grid-template-columns:53% 47%;padding-inline:1px}
+ #deck .players .player b{font-size:15px}
+ #deck .players .player small{display:none}
+}

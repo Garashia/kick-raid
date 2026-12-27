@@ -1,7 +1,7 @@
-import {openBoard,drawRadar} from './board.js';
+import {openBoard,drawRadar} from './board.js?v=13';
 import {costPreview} from './preview.js';
 import {Game,chapters,gears,roster,cards,pi,key,bearing,dist,delta,clamp} from './game.js?v=12';
-import {Stadium} from './camera.js?v=12';
+import {Stadium} from './camera.js?v=13';
 import {sound} from './sound.js';
 
 const $=id=>document.getElementById(id);
@@ -21,6 +21,8 @@ const icons={
  list:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 6 0 1 1 14 0v2zM16 4a4 4 0 0 1 0 7M19 14q4 1 3 7h-3"/>',
  ball:'<circle cx="12" cy="12" r="10" fill="white" stroke="#09152d"/><path fill="#0b132a" stroke="none" d="M12 7l5 4-2 5H9l-2-5zm-4-4h8l-4 2zM2 9l4 2-3 4zm20 0-4 2 3 4zM5 19l4-1 1 4zm14 0-4-1-1 4z"/>',
  undo:'<path d="M3 4v7h7M3 11a9 8 0 1 1 3 8"/>',
+ prev:'<path d="M15.5 4 7.5 12l8 8" stroke-width="3"/>',
+ next:'<path d="m8.5 4 8 8-8 8" stroke-width="3"/>',
  back:'<path d="M11 4l-8 8 8 8M4 12h17"/>',
  close:'<path d="M5 5l14 14M19 5L5 19"/>',
  goal:'<path d="M2 18V6h20v12M6 18v-8h12v8M12 21v-7M9 17l3-3 3 3"/>',
@@ -63,6 +65,33 @@ function playerButton(p){
  const content=portrait(p.id)+'<span><b>'+p.num+'</b><small>'+(p.stopped?'STOP':p.role+' · '+p.ap)+'</small></span><div class="meter">'+bars+'</div>'+(p===m.holder?icon('ball','ball'):'');
  return btn('unit:'+p.id,content,'player '+(p===m.active?'pick':''),false,p.num+'番 '+p.name+' エネルギー'+p.ap+'/'+p.max);
 }
+const pageSize=3;
+function squadPage(page,direction=0){
+ const count=Math.ceil(m.blues.length/pageSize),start=page*pageSize;
+ const cards=m.blues.slice(start,start+pageSize).map(playerButton).join('');
+ const dots=Array.from({length:count},(_,i)=>'<i class="'+(page===i?'here':'')+'"></i>').join('');
+ const label=(page+1)+' / '+count+'ページ';
+ const slide=direction>0?' slideLeft':direction<0?' slideRight':'';
+ return '<div class="players'+slide+'" role="group" aria-label="選手 '+label+'">'+cards+'</div>'+
+   '<div class="pages" aria-hidden="true">'+dots+'</div>';
+}
+function squadStrip(){
+ const page=Math.floor(m.selected/pageSize);
+ return '<div class="team" data-page="'+page+'">'+
+   btn('browse:-1',icon('prev'),'browse',false,'前の選手へ')+
+   '<div class="squadWindow" aria-live="polite" aria-atomic="true">'+squadPage(page)+'</div>'+
+   btn('browse:1',icon('next'),'browse',false,'次の選手へ')+
+   btn('team',icon('list')+'<small>全11人</small>','all')+'</div>';
+}
+function browse(direction){
+ const strip=deck.querySelector('.team');
+ if(!strip||s.busy||s.mode!=='look')return;
+ const count=Math.ceil(m.blues.length/pageSize);
+ const page=(Number(strip.dataset.page)+direction+count)%count;
+ strip.dataset.page=page;
+ strip.querySelector('.squadWindow').innerHTML=squadPage(page,direction);
+ sound.play('select');
+}
 function guidance(){
  const a=m.active;
  if(s.mode==='pass')return s.tr.error==='壁に当たる'&&s.kind==='ground'?'低い壁にはロブを試そう':'受け手とパスの高さを選ぼう';
@@ -88,24 +117,34 @@ function apInfo(r,u,action=''){
  const note=(r.dodgeCost?'回避成功時 ・ ':'')+append;
  return '<div class="apLine">'+(action?'<span class="apName">'+action+'</span>':'')+code+'<span class="balance '+(low||!r.valid?'low':'')+'">'+note+'</span></div>';
 }
-function powerBox(r,u,action){
+function apBars(u,r){
+ const before=r?.before??u.ap,after=r?.after??before;
  let bars='';
  for(let i=0;i<u.max;i++){
-   const cls=i<Math.min(r.after,r.before)?'on':i<r.before?'out':i<r.after?'in':'';
+   const cls=i<Math.min(after,before)?'on':i<before?'out':i<after?'in':'';
    bars+='<i class="'+cls+'"></i>';
  }
+ return '<div class="apBars" aria-hidden="true">'+bars+'</div>';
+}
+function powerBox(r,u,action){
  const together=r.extras.map(v=>'#'+m.units[v.id].num+'　'+v.before+' → '+v.after+(v.dodgeCost?'（回避）':'')).join('　');
- return '<div class="forecast"><div class="apStack"><div class="apBars">'+bars+'</div>'+apInfo(r,u,action)+'</div>'+
+ return '<div class="forecast"><div class="apStack">'+apBars(u,r)+apInfo(r,u,action)+'</div>'+
    (together?'<div class="apExtra">連動　'+together+'</div>':'')+'</div>';
 }
 function stepDest(side=0){
  const a=m.active,dir=Math.round((a.face+side)/(pi/2))*pi/2;
  return {x:a.x+Math.round(Math.sin(dir)),z:a.z+Math.round(Math.cos(dir))};
 }
+// Do not restart the pulse or announce the same AP while dragging the aim.
+let lastCharge='';
+function showCharge(html){
+ if(lastCharge===html)return;
+ charge.innerHTML=lastCharge=html;
+}
 function refreshPower(){
  const a=m.active;
  let r,action;
- if(s.busy){charge.innerHTML='';return}
+ if(s.busy){showCharge('');return}
  if(s.tr){
    action=s.tr.shot?(s.tr.volley?'直接':'シュート'):s.kind==='ground'?'ゴロ':'ロブ';
    r=costPreview(m,s.mode==='pass'?{type:'pass',target:s.target,kind:s.kind}:{type:'shot',aim:s.aim,kind:s.kind});
@@ -119,11 +158,11 @@ function refreshPower(){
  if(!r){
    const good=a.ap>=2&&!a.stopped&&!a.fired;
    const text=good?'迎撃可':a.stopped?'行動不能':'迎撃不可';
-   charge.innerHTML='<div class="current"><b>#'+a.num+'</b> '+a.name+' <em>AP '+a.ap+' / '+a.max+'</em><span class="balance '+(good?'':'low')+'">'+text+'</span></div>';
- }else charge.innerHTML=powerBox(r,a,action);
+   showCharge('<div class="current"><b>#'+a.num+'</b> '+a.name+' <em>AP '+a.ap+' / '+a.max+'</em><span class="balance '+(good?'':'low')+'">'+text+'</span></div>');
+ }else showCharge(powerBox(r,a,action));
 }
 function launchBoard(){
- openBoard(m,s,{btn,icon,portrait,apInfo,execute:(cmd,unit,path,spot)=>{
+ openBoard(m,s,{btn,icon,portrait,apInfo,apBars,execute:(cmd,unit,path,spot)=>{
    if(cmd==='mapPass'){
      m.choose(m.owner);look();passTo(unit.id);
      const lob=m.trace(unit,'lob');
@@ -148,9 +187,7 @@ function ui(){
  assist.innerHTML='';hint.innerHTML=s.busy?'':guidance();field.dataset.mode=s.mode;
  radar.hidden=s.busy?m.phase!=='red':s.mode!=='look';radar.disabled=s.busy;
  field.dataset.phase=m.phase;field.classList.toggle('resolving',s.busy);refreshPower();
- const team=[a,...(m.controlling&&!has?[m.holder]:[]),...nearby().filter(q=>q!==m.holder)].slice(0,3);
- const squad='<div class="team">'+team.map(playerButton).join('')+btn('team',icon('list')+'<small>全11人</small>','all')+'</div>';
- const cmds=(html,withTeam=false)=>{deck.innerHTML=(withTeam?squad:'')+'<div class="commands '+(withTeam?'':'full')+'">'+html+'</div>'};
+ const cmds=(html,withTeam=false)=>{deck.innerHTML=(withTeam?squadStrip():'')+'<div class="commands '+(withTeam?'':'full')+'">'+html+'</div>'};
  const undo=btn('undo',icon('undo')+'1歩戻す','',!m.history.length);
  const goal=btn('goal',icon('goal')+'正面','ghost',false,'ゴール方向を向く');
  if(s.busy){
@@ -230,10 +267,10 @@ function stages(){
 }
 function help(){
  dialog('遊び方','<h3>'+m.spec.name+'</h3><p>'+m.spec.tip+'</p><h3>1点先取 ・ '+m.spec.limit+'ターン以内</h3>'+
- '<p>ピッチをドラッグして見回します。「正面」でゴールの方を向きます。下の顔か「全11人」で選手を交代。味方を直接タップすると、ボールを持っている時はパスの準備、持っていない時は視点変更です。</p>'+
+ '<p>ピッチをドラッグして見回します。「正面」でゴールの方を向きます。下の左右の矢印か顔の横スワイプで3人ずつ表示。顔を押すと交代します。「全11人」からも選べます。味方を直接タップすると、ボールを持っている時はパスの準備、持っていない時は視点変更です。</p>'+
  '<h3>マップで作戦を立てる</h3><p>右上の「マップ」または小さなピッチを押すと全員の位置が見えます。青は味方、赤は相手、白はボール。味方を選び、空きマスに触れると経路を下見できます。「進む」を押すまでAPは減りません。</p>'+
  '<p>「迎撃範囲」は選んだ味方の担当範囲。敵の赤い斜線に入るとプレスが来ます。「敵の狙い」は現在の配置から予測したものです。敵をタップして個別の役割も確認できます。</p>'+
- '<h3>走る、蹴る、温存する</h3><p>黄枠の選手が操作中。顔の下の目盛りが残り行動量（AP）。予測欄の斜線は消費分、緑は回復分です。回避は成功時の数値です。移動は1マス1、ゴロ1、ロブ2、直線シュート3、カーブ4。受けてすぐならシュートが1安くなり、射程も延びます。赤い帯は相手GKの守備範囲です。</p>'+
+ '<h3>走る、蹴る、温存する</h3><p>黄枠の選手が操作中。顔の下の目盛りが残り行動量（AP）。予測欄で明滅するオレンジの斜線は消費分、緑は回復分です。端末で動きを減らしている場合、斜線は点灯したままです。回避は成功時の数値です。移動は1マス1、ゴロ1、ロブ2、直線シュート3、カーブ4。受けてすぐならシュートが1安くなり、射程も延びます。赤い帯は相手GKの守備範囲です。</p>'+
  '<p>「移動」でマスをタップして確認し、もう一度タップで実行。「前へ1歩」は今の向きに最も近い縦横の方向です。移動だけなら「1歩戻す」で回復。緑の補給で＋3。補給・迎撃・キック・作戦で移動が確定します。</p>'+
  '<h3>壁、迎撃、カウンター</h3><p>低い壁はロブで越せます。肩越しの視点では高い壁の陰の敵は見えません。全体マップには壁の向こうも含めて全員の位置と迎撃範囲が出ます。プレスされたら赤い的をタップして回避（1消費、各選手1ターンに1回）。メニューで制限時間を延ばせます。</p>'+
  '<p>敵の方を向き、2以上残してターン終了。射程内で敵が動くと自動で迎撃します。奪われても隣まで走れば奪い返せます。背後からは1、正面は2消費です。</p>'+
@@ -384,6 +421,7 @@ function handle(action){
  }
  if(panel.open)panel.close();
  switch(cmd){
+ case 'browse':browse(id);break;
  case 'unit':change(id);break;
  case 'holder':change(m.owner);break;
  case 'auto':return runOrder();
@@ -415,6 +453,19 @@ function handle(action){
  case 'end':play(m.enemy());break;
  }
 }
+let swipe;
+deck.addEventListener('touchstart',e=>{
+ swipe=e.touches.length===1&&e.target.closest('.squadWindow')?e.touches[0]:null;
+},{passive:true});
+deck.addEventListener('touchcancel',()=>{swipe=null});
+deck.addEventListener('touchend',e=>{
+ const start=swipe;swipe=null;
+ if(!start||!e.changedTouches.length)return;
+ const end=e.changedTouches[0],dx=end.clientX-start.clientX,dy=end.clientY-start.clientY;
+ if(Math.abs(dx)<32||Math.abs(dx)<Math.abs(dy)*1.4)return;
+ e.preventDefault();
+ browse(dx<0?1:-1);
+},{passive:false});
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-cmd]');
  if(b&&!b.disabled)handle(b.dataset.cmd);

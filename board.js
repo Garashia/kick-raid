@@ -162,7 +162,7 @@ export function drawRadar(canvas,m,s){
 // Planning is local until a button commits a change. Closing restores even
 // a half-prepared shot or a previously selected path without spending AP.
 export function openBoard(m,s,api){
- const {btn,icon,portrait,apInfo,execute}=api;
+ const {btn,icon,portrait,apInfo,apBars,execute}=api;
  const board=el('board');
  let unit=m.active,focus=unit,path=s.mode==='move'?s.dest:null,tr=s.tr,zoom=1,mode='move',paths=m.paths(),geo;
  let spot=path,notice='';
@@ -188,6 +188,7 @@ export function openBoard(m,s,api){
    const target=plan?.targetId!=null?m.units[plan.targetId]:null;
    const enemyIntel=focus.id===30?'ゴールキーパー':focus.stopped?'行動不能':focus.fired?'迎撃済み':(plan?.intent||'待機')+(target?'　→ #'+target.num:'');
    const name=focus.num+' '+focus.name;
+   const forecast=path&&!rival?costPreview(forUnit(unit),{type:'move',dest:path}):null;
    let help='',details='',buttons='';
    if(rival){
      details=enemyIntel+holder;
@@ -196,7 +197,7 @@ export function openBoard(m,s,api){
    }else{
      details=unit.role+holder+(unit.stopped?'　行動不能':unit.used?'　技使用済み':'　'+unit.skill);
      if(path){
-       const r=costPreview(forUnit(unit),{type:'move',dest:path});
+       const r=forecast;
        help=apInfo(r,unit,path.steps.length+'歩');
        buttons=btn('mapFocus','経路を消す')+btn('mapMove',r.steps+'歩進む'+(!r.reached?'・途中まで':''),'yellow',!r.valid);
      }else if(spot){
@@ -215,7 +216,7 @@ export function openBoard(m,s,api){
      }
    }
    intel.innerHTML='<div class="focusLine '+(rival?'opponent':'')+'">'+portrait(focus.model??14)+'<span><b>#'+name+'</b><small>'+details+'</small></span>'+
-    (rival?'<strong>相手</strong>':'<div class="unitCharge"><b>AP '+unit.ap+' / '+unit.max+'</b><small>毎ターン ＋'+unit.regen+'</small></div>')+'</div>'+
+    (rival?'<strong>相手</strong>':'<div class="unitCharge"><b>AP '+unit.ap+' / '+unit.max+'</b><small>毎ターン ＋'+unit.regen+'</small></div>'+apBars(unit,forecast))+'</div>'+
     '<div class="mapHint" role="status">'+help+'</div>';
    orders.innerHTML=buttons;
    for(const b of board.querySelectorAll('[data-cmd^="mapLayer:"]')){
