@@ -204,11 +204,12 @@ export class Game{
    this.selected=id;Object.assign(this.active,{x,z,ap,face});this.keeper=gk;this.direct=direct;return true;
  }
  *take(id,why){
+   const from=this.owner;
    this.runners.length=0;
    if(this.controlling&&id>=BLUE_COUNT)this.stats.losses++;
    this.owner=id;this.direct=-1;this.commit();
    if(id<BLUE_COUNT)this.selected=id;
-   yield {type:'take',id,why};
+   yield {type:'take',id,why,from};
  }
  *step(u,p,free=false){
    if(!this.open(p)||u.stopped||(!free&&u.ap<1))return;
@@ -350,39 +351,60 @@ export class Game{
    if(id===5)for(const a of this.blues)if(a!==u)a.ap=Math.min(a.max,a.ap+2);
    yield {type:'card',id:u.id,card:id};
  }
+ // Planning reads a snapshot. The map and opponent use the same assignments.
+ enemyPlans(){return planOpposition(this)}
  *enemy(){
    if(this.phase!=='blue')return;
    this.runners.length=0;
    this.commit();this.direct=-1;this.phase='red';
    yield {type:'turn',red:true};
-   // The opposition moves one unit at a time. The ball carrier moves first.
-   const order=this.reds.slice().sort((a,b)=>(a.id===this.owner?-1:b.id===this.owner?1:dist(a,this.holder)-dist(b,this.holder)));
-   for(const r of order){
-     if(r.stopped)continue;
-     for(let k=0;k<=r.steps;k++){
-       const carrying=r.id===this.owner;
-       if(carrying&&r.z>=22&&Math.abs(r.x)<=2&&!this.blocked(r,point(0,24.5))){
-         this.outcome='conceded';this.phase='end';yield {type:'conceded',id:r.id};return;
+   const done=new Set();
+   let plans=this.enemyPlans();
+   while(plans.length){
+     const plan=plans.shift(),r=this.units[plan.id];
+     if(r.stopped||done.has(r.id))continue;
+     done.add(r.id);
+     const before=this.owner;
+     if(plan.pass){
+       const to=this.units[plan.targetId];
+       r.face=bearing(r,to);
+       yield plan.pass;
+       to.face=bearing(to,r);
+       this.owner=to.id;
+       // The receiver's route is already included in the forecast.
+       continue;
+     }
+     for(let k=0;k<=plan.steps.length;k++){
+       if(r===this.holder){
+         const shot=finish(this,r);
+         if(shot){
+           r.face=bearing(r,shot.end);
+           yield shot;
+           this.outcome='conceded';this.phase='end';yield {type:'conceded',id:r.id};return;
+         }
        }
-       if(this.controlling&&dist(r,this.holder)<=1.45&&!this.blocked(r,this.holder)){
+       // A turnover changes the shape of both teams. No instant return
+       // tackle, second pass or shot after the ball has changed sides.
+       if(plan.role==='press'&&canTackle(this,r)){
          this.holder.stopped=true;
          yield* this.take(r.id,'counter');break;
        }
-       if(k>=r.steps)break;
-       const target=carrying?point(0,24):this.controlling?this.holder:point(r.id%2?2:-2,Math.min(23,this.holder.z+1));
-       const options=[...this.paths(r,16).values()].filter(q=>q.steps.length>0);
-       const value=q=>dist(q,target)+q.steps.length*.055;
-       const best=options.sort((a,b)=>value(a)-value(b))[0];
-       if(!best||dist(r,target)<=1&&value(best)>dist(r,target))break;
-       const from=point(r.x,r.z),to=best.steps[0];
+       const to=plan.steps[k];
+       if(!to||!this.open(to))break;
+       const from=point(r.x,r.z),fromFace=r.face;
        r.face=bearing(r,to);r.x=to.x;r.z=to.z;
-       yield {type:'move',id:r.id,from,to};
+       yield {type:'move',id:r.id,from,to,fromFace,next:plan.steps[k+1]||null,
+         intent:plan.intent,role:plan.role,targetId:plan.targetId};
        const a=this.blues.filter(a=>this.canReact(a,r)).sort((x,y)=>dist(x,r)-dist(y,r))[0];
        if(a){
          a.ap-=2;a.fired=true;r.stopped=true;this.stats.stops++;
          yield {type:'guard',id:a.id,enemy:r.id};
-         if(carrying)yield* this.take(a.id,'guard');break;
+         if(r===this.holder)yield* this.take(a.id,'guard');break;
        }
+     }
+     if(!r.stopped&&plan.watch)r.face=bearing(r,plan.watch);
+     if(this.owner!==before){
+       plans=planOpposition(this,done,true);
      }
    }
    if(this.turn>=this.spec.limit){this.phase='end';this.outcome='limit';yield {type:'limit'};return}
@@ -390,9 +412,182 @@ export class Game{
    for(const a of this.units){
      a.stopped=a.fired=a.dodge=a.ghost=a.power=false;
      a.ap=Math.min(a.max,a.ap+a.regen);
-     if(!isAlly(a))a.face=bearing(a,this.controlling?this.holder:point(0,25));
    }
+   if(!this.controlling)this.holder.face=bearing(this.holder,awayGoal);
    this.selected=this.controlling?this.owner:this.blues.slice().sort((a,b)=>dist(a,this.holder)-dist(b,this.holder))[0].id;
    yield {type:'turn',red:false};
  }
+}
+
+const canTackle=(m,r)=>dist(r,m.holder)<=1.45&&!m.blocked(r,m.holder);
+const position=u=>point(u.x,u.z);
+const awayGoal={x:0,z:24.58,y:.75};
+function flight(m,r,target,kind){
+ const shot=kind==='straight',lob=kind==='lob',distance=dist(r,target);
+ if(distance>(shot?4:lob?7.1:8.5))return null;
+ const end={...position(target),y:shot?.75:.19};
+ const points=[],players=m.blues.filter(a=>!a.stopped);
+ for(let i=0;i<=64;i++){
+   const p=arc(r,end,i/64,lob?1.32:shot?.36:.06);
+   if(m.walls.some(w=>w.h+.12>p.y&&inBlock(p,w,.095)))return null;
+   if(p.y<1.16&&players.some(a=>dist(a,p)<.47))return null;
+   points.push(p);
+ }
+ return {type:shot?'redShot':'redPass',from:r.id,id:r.id,to:target.id??null,
+   intent:shot?'シュート':lob?'ロブパス':'縦パス',distance,points,end,kind,shot};
+}
+function finish(m,r){
+ if(r.z<22||Math.abs(r.x)>2)return null;
+ const side=r.x<0?-1:1;
+ for(const x of [1.24*side,-1.24*side,0]){
+   const shot=flight(m,r,{x,z:awayGoal.z},'straight');
+   if(shot)return shot;
+ }
+ return null;
+}
+function forwardPass(m,r,pool){
+ let best=null,score=0;
+ for(const q of pool){
+   if(q===r||q.z<=r.z||dist(q,r)>8.5)continue;
+   const gain=dist(r,awayGoal)-dist(q,awayGoal);
+   if(gain<1)continue;
+   const kick=flight(m,r,q,'ground')||flight(m,r,q,'lob');
+   if(!kick)continue;
+   // A wide open winger can be a better outlet than a marked striker.
+   const pressure=m.blues.filter(a=>!a.stopped&&dist(a,q)<2.4).length;
+   const value=gain+.35*q.steps-1.5*pressure-(kick.kind==='lob'?.45:0);
+   if(value>score){best=kick;score=value}
+ }
+ return best;
+}
+// One compact distance field per planning call. All defenders share the
+// occupied cells and projected guard arcs. Each search reuses its buffers.
+function routes(m){
+ const width=17,height=25,n=width*height;
+ const index=(x,z)=>z*width+x+8;
+ const blocked=new Uint8Array(n),risk=new Uint8Array(n);
+ const queue=new Int16Array(n),parent=new Int16Array(n),steps=new Int16Array(n),danger=new Int16Array(n);
+ const edge=[-width,1,-1,width];
+ for(const p of [...m.units,...m.walls])blocked[index(p.x,p.z)]=1;
+ for(let x=-1;x<=1;x++)blocked[index(x,0)]=1;
+ for(const a of m.blues){
+   if(a.stopped||a.fired||a.ap<2)continue;
+   const radius=Math.ceil(a.range+(m.press?2:0));
+   for(let z=Math.max(0,a.z-radius);z<=Math.min(24,a.z+radius);z++){
+     for(let x=Math.max(-8,a.x-radius);x<=Math.min(8,a.x+radius);x++){
+       if(m.canReact(a,{x,z}))risk[index(x,z)]=1;
+     }
+   }
+ }
+ return (r,goal,careful)=>{
+   const start=index(r.x,r.z);
+   steps.fill(-1);steps[start]=danger[start]=0;queue[0]=start;
+   let best=start,value=Infinity,tail=1;
+   for(let head=0;head<tail;head++){
+     const at=queue[head],x=at%width-8,z=(at/width)|0;
+     const cost=Math.hypot(x-goal.x,z-goal.z)+steps[at]*.055+danger[at]*.46;
+     if(cost<value){value=cost;best=at}
+     const len=steps[at]+1;
+     for(const dx of edge){
+       const next=at+dx;
+       if(next<0||next>=n||blocked[next]||x===8&&dx===1||x===-8&&dx===-1)continue;
+       const hits=danger[at]+(careful&&len<=r.steps?risk[next]:0);
+       if(steps[next]===-1)queue[tail++]=next;
+       else if(steps[next]!==len||danger[next]<=hits)continue;
+       steps[next]=len;parent[next]=at;danger[next]=hits;
+     }
+   }
+   // Keep the next few actions without exposing an impossible long stride.
+   let q=best;
+   while(steps[q]>r.steps)q=parent[q];
+   blocked[start]=0;blocked[q]=1;
+   const path=[];
+   while(q!==start){
+     path.unshift(point(q%width-8,(q/width)|0));
+     q=parent[q];
+   }
+   return path;
+ };
+}
+const intentions={press:'プレス',mark:'マーク',screen:'パス封鎖',cover:'カバー',flank:'サイド突破',
+  support:'裏抜け',carry:'速攻',stop:'行動不能',recover:'戻り守備'};
+function planOpposition(game,done=new Set(),changed=false){
+ const m=Object.create(game);
+ m.units=game.units.map(p=>({...p}));
+ const plans=[],ball=m.holder,route=routes(m);
+ const ready=m.reds.filter(r=>!done.has(r.id)&&!r.stopped);
+ const stopped=m.reds.filter(r=>!done.has(r.id)&&r.stopped);
+ // Distance-first routing finds entrances to walled lanes, even if going
+ // there initially moves away from the objective.
+ const assign=(r,role,goal,target,watch=target)=>{
+   ready.splice(ready.indexOf(r),1);
+   const steps=role==='press'&&canTackle(m,r)?[]:route(r,goal,role!=='press'&&role!=='carry');
+   const end=position(steps.at(-1)||r);
+   const p={id:r.id,role,intent:intentions[role],steps,goal:end};
+   if(target)p.targetId=target.id;
+   if(watch)p.watch=position(watch);
+   plans.push(p);
+   Object.assign(r,end); // teammates do not pile onto the same projected tile
+   return p;
+ };
+ if(m.controlling){
+   // One player closes down. Other defenders claim distinct receivers and
+   // one screens the dangerous lane, leaving a sweeper in front of goal.
+   const timeToBall=r=>canTackle(m,r)?0:dist(r,ball)/r.steps;
+   ready.sort((a,b)=>timeToBall(a)-timeToBall(b));
+   if(ready.length&&!changed)assign(ready[0],'press',ball,ball);
+   const threats=m.blues.filter(q=>q!==ball&&!q.stopped);
+   const available=q=>dist(ball,q)<=8.5&&!m.blocked(ball,q,true);
+   const urgency=new Map(threats.map(q=>[q,dist(q,point(0,-.5))+.5*dist(ball,q)+(available(q)?0:6)]));
+   threats.sort((a,b)=>urgency.get(a)-urgency.get(b));
+   const takeNearest=p=>ready.slice().sort((a,b)=>dist(a,p)-dist(b,p))[0];
+   const lane=threats.find(q=>available(q)&&dist(ball,q)>=2);
+   if(ready.length>1&&lane){
+     const mid=arc(ball,lane,.55);
+     assign(takeNearest(mid),'screen',mid,lane,ball);
+     threats.splice(threats.indexOf(lane),1);
+   }
+   if(ready.length>1){
+     // Shift centrally against a direct attack or cover the far post on crosses.
+     const post=point(Math.abs(ball.x)>2?-2*Math.sign(ball.x):Math.round(ball.x*.5),clamp(Math.round(ball.z*.28),2,6));
+     assign(takeNearest(post),'cover',post,ball);
+   }
+   while(ready.length){
+     const q=threats.shift()||ball;
+     const mark=point(q.x,q.z-1);
+     assign(takeNearest(mark),q===ball?'recover':'mark',mark,q);
+   }
+ }else{
+   if(ready.includes(ball)){
+     const shot=finish(m,ball);
+     const pass=!changed&&!shot&&forwardPass(m,ball,ready);
+     if(shot||pass){
+       ready.splice(ready.indexOf(ball),1);
+       plans.push({id:ball.id,role:shot?'shoot':'pass',intent:(shot||pass).intent,
+         goal:position((shot||pass).end),steps:[],targetId:pass?.to,pass:pass||undefined});
+       if(pass){
+         m.owner=pass.to;
+         return plans.concat(planOpposition(m,new Set([...done,ball.id]),true));
+       }
+     }else{
+       assign(ball,'carry',awayGoal,null,awayGoal);
+     }
+   }
+   const side=ball.x<=0?1:-1;
+   const wing=point(6*side,Math.min(23,ball.z+3));
+   const through=point(-2*side,Math.min(23,ball.z+4));
+   for(const [role,dest] of [['flank',wing],['support',through]]){
+     if(!ready.length)break;
+     const score=a=>dist(a,dest)-.6*a.steps+(Math.sign(a.x)===Math.sign(dest.x)?0:2);
+     const runner=ready.slice().sort((a,b)=>score(a)-score(b))[0];
+     if(role==='flank'&&runner.x*side>=5)dest.x=runner.x;
+     assign(runner,role,dest,ball,awayGoal);
+   }
+   for(const r of ready.slice()){
+     const goal=point(r.x<0?-2:2,clamp(ball.z-3,2,10));
+     assign(r,'cover',goal,ball);
+   }
+ }
+ for(const r of stopped)plans.push({id:r.id,role:'stop',intent:intentions.stop,steps:[],goal:position(r)});
+ return plans;
 }

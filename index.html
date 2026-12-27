@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0c1429">
 <title>BREAKLINE｜3D 戦術サッカー</title>
 <link rel="icon" href="./badge.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./match.css">
+<link rel="stylesheet" href="./match.css?v=12">
 <link rel="preload" href="./barlow.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
@@ -14,6 +14,8 @@
  <section id="field" aria-label="ピッチ。ドラッグで見回す">
    <canvas id="scene"></canvas><canvas id="overlay"></canvas>
    <header id="header"></header>
+   <button id="radar" data-cmd="map" aria-label="全体マップを開く"><canvas></canvas></button>
+   <div id="charge" role="status"></div>
    <div id="hint" role="status"></div>
    <div id="notify" aria-live="polite"></div>
    <div id="assist"></div>
@@ -21,6 +23,7 @@
  <div id="deck"></div>
 </main>
 <dialog id="panel"></dialog>
-<script type="module" src="./play.js"></script>
+<dialog id="board" aria-label="全体マップ"></dialog>
+<script type="module" src="./play.js?v=12"></script>
 </body>
 </html>

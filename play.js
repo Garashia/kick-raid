@@ -1,10 +1,14 @@
-import {Game,chapters,gears,roster,cards,pi,key,bearing,dist,delta,clamp} from './game.js';
-import {Stadium} from './camera.js';
+import {openBoard,drawRadar} from './board.js';
+import {costPreview} from './preview.js';
+import {Game,chapters,gears,roster,cards,pi,key,bearing,dist,delta,clamp} from './game.js?v=12';
+import {Stadium} from './camera.js?v=12';
 import {sound} from './sound.js';
 
 const $=id=>document.getElementById(id);
 const field=$('field'),deck=$('deck'),header=$('header'),hint=$('hint'),assist=$('assist'),panel=$('panel'),notify=$('notify');
+const radar=$('radar'),charge=$('charge'),board=$('board');
 const icons={
+ map:'<path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17"/>',
  bolt:'<path fill="currentColor" stroke="none" d="M11 1h11L13 10h7L4 24l5-11H3z"/>',
  menu:'<path d="M3 5h18M3 12h18M3 19h18"/>',
  help:'<circle cx="12" cy="12" r="10"/><path d="M9 8a3 3 0 1 1 4 3c-1 .5-1 1.5-1 2M12 17v.2"/>',
@@ -73,11 +77,77 @@ function guidance(){
  if(a.z>7)return '味方とつないでゴールへ ・ 横ドラッグで見回す';
  return 'ゴールを狙え ・ ドラッグで見回す';
 }
+function apInfo(r,u,action=''){
+ const tx=r.dodgeCost?'−'+r.baseCost+' 回避−'+r.dodgeCost:'−'+r.cost;
+ const low=r.short||r.stopped||!r.guard;
+ let append=r.short?r.short+'不足':r.stopped?'足止め':r.guard?'迎撃可':'迎撃不可';
+ if(!r.reached&&!r.stopped)append='途中で停止';
+ if(!r.valid&&!r.short)append='実行不可';
+ const code='<span class="apFlow"><i>AP</i> <b>'+r.before+'</b> <span class="debit">'+tx+'</span>'+
+    (r.gain?'<span class="credit">＋'+r.gain+'</span>':'')+' → <b>'+r.after+'</b></span>';
+ const note=(r.dodgeCost?'回避成功時 ・ ':'')+append;
+ return '<div class="apLine">'+(action?'<span class="apName">'+action+'</span>':'')+code+'<span class="balance '+(low||!r.valid?'low':'')+'">'+note+'</span></div>';
+}
+function powerBox(r,u,action){
+ let bars='';
+ for(let i=0;i<u.max;i++){
+   const cls=i<Math.min(r.after,r.before)?'on':i<r.before?'out':i<r.after?'in':'';
+   bars+='<i class="'+cls+'"></i>';
+ }
+ const together=r.extras.map(v=>'#'+m.units[v.id].num+'　'+v.before+' → '+v.after+(v.dodgeCost?'（回避）':'')).join('　');
+ return '<div class="forecast"><div class="apStack"><div class="apBars">'+bars+'</div>'+apInfo(r,u,action)+'</div>'+
+   (together?'<div class="apExtra">連動　'+together+'</div>':'')+'</div>';
+}
+function stepDest(side=0){
+ const a=m.active,dir=Math.round((a.face+side)/(pi/2))*pi/2;
+ return {x:a.x+Math.round(Math.sin(dir)),z:a.z+Math.round(Math.cos(dir))};
+}
+function refreshPower(){
+ const a=m.active;
+ let r,action;
+ if(s.busy){charge.innerHTML='';return}
+ if(s.tr){
+   action=s.tr.shot?(s.tr.volley?'直接':'シュート'):s.kind==='ground'?'ゴロ':'ロブ';
+   r=costPreview(m,s.mode==='pass'?{type:'pass',target:s.target,kind:s.kind}:{type:'shot',aim:s.aim,kind:s.kind});
+ }else if(s.mode==='move'){
+   const dest=s.dest||s.paths.get(key(stepDest()));
+   if(dest){
+     action=(s.dest?dest.steps.length+'歩':'前へ1歩');
+     r=costPreview(m,{type:'move',dest});
+   }
+ }
+ if(!r){
+   const good=a.ap>=2&&!a.stopped&&!a.fired;
+   const text=good?'迎撃可':a.stopped?'行動不能':'迎撃不可';
+   charge.innerHTML='<div class="current"><b>#'+a.num+'</b> '+a.name+' <em>AP '+a.ap+' / '+a.max+'</em><span class="balance '+(good?'':'low')+'">'+text+'</span></div>';
+ }else charge.innerHTML=powerBox(r,a,action);
+}
+function launchBoard(){
+ openBoard(m,s,{btn,icon,portrait,apInfo,execute:(cmd,unit,path,spot)=>{
+   if(cmd==='mapPass'){
+     m.choose(m.owner);look();passTo(unit.id);
+     const lob=m.trace(unit,'lob');
+     if((s.tr.error||s.tr.block)&&!lob.error){s.kind='lob';preview()}
+     return;
+   }
+   if(cmd==='mapUse'&&unit.id===m.selected){look();return}
+   m.choose(unit.id);look();
+   if(cmd==='mapMove'&&path){openMove();play(m.move(path),true)}
+   if(cmd==='mapFace'&&spot){m.turnFace(bearing(unit,spot));look();toast('#'+unit.num+'　向きを変更',680)}
+   if(cmd==='mapKick')handle('pass');
+ }});
+}
+function updateRadar(){
+ if(!radar.hidden)drawRadar(radar.firstElementChild,m,s);
+}
+const price=(label,amount)=>'<span>'+label+'</span><small class="price">'+amount+'</small>';
 function ui(){
  const a=m.active,has=a===m.holder,back=btn('back',icon('back')+'戻る','return');
  header.innerHTML=btn('menu',icon('bolt')+'<b>BREAK<span>LINE</span></b><div class="stage"><b>STAGE '+pad(m.stage+1)+'</b><br>'+m.spec.name+'</div>','brand',false,'試合メニュー')+
- '<div class="turn"><b>TURN</b><em>'+pad(m.turn)+'</em><small>/ '+pad(m.spec.limit)+'</small></div>'+btn('help',icon('help'),'',false,'遊び方')+btn('menu',icon('menu'),'',false,'メニュー');
+ '<div class="turn"><b>TURN</b><em>'+pad(m.turn)+'</em><small>/ '+pad(m.spec.limit)+'</small></div>'+(s.busy?'':btn('map',icon('map')+'<span>マップ</span>','mapBtn',false,'全体マップ'))+btn('help',icon('help'),'guide',false,'遊び方')+btn('menu',icon('menu'),'',false,'メニュー');
  assist.innerHTML='';hint.innerHTML=s.busy?'':guidance();field.dataset.mode=s.mode;
+ radar.hidden=s.busy?m.phase!=='red':s.mode!=='look';radar.disabled=s.busy;
+ field.dataset.phase=m.phase;field.classList.toggle('resolving',s.busy);refreshPower();
  const team=[a,...(m.controlling&&!has?[m.holder]:[]),...nearby().filter(q=>q!==m.holder)].slice(0,3);
  const squad='<div class="team">'+team.map(playerButton).join('')+btn('team',icon('list')+'<small>全11人</small>','all')+'</div>';
  const cmds=(html,withTeam=false)=>{deck.innerHTML=(withTeam?squad:'')+'<div class="commands '+(withTeam?'':'full')+'">'+html+'</div>'};
@@ -86,30 +156,36 @@ function ui(){
  if(s.busy){
    const msg=s.duel?'赤い的をタップしてかわす！':m.phase==='red'?'相手のターン':m.phase==='end'?'試合終了':'プレー中';
    deck.innerHTML='<div class="wait">'+(s.duel?'<em>BREAK!</em>':'')+msg+'</div>';
-   if(m.phase==='red')assist.innerHTML='<div class="right">'+btn('skip',icon('run')+'早送り')+'</div>';
+   if(m.phase==='red'){
+     deck.innerHTML='<div class="enemyStrip"><div id="intent" aria-live="polite"><em>RIVAL</em> 相手のターン</div>'+btn('skip',icon('run')+'早送り')+'</div>';
+   }
+   if(s.duel)assist.innerHTML='<div class="ribbon">回避成功　AP '+a.ap+' −1 → '+(a.ap-1)+'</div>';
  }else if(s.mode==='look'){
-   cmds(btn('move',icon('move')+'移動','',a.stopped||!a.ap)+
-      (has?btn('pass',icon('pass')+'パス','go',a.stopped||!a.ap)+btn('shot',icon('shoot')+'シュート','yellow',a.stopped):
-       m.controlling?btn('auto',icon('run')+(m.runners.some(r=>r.id===a.id)?'走行解除':'走り込み'),'yellow',a.stopped||!a.ap)+btn('holder',icon('ball')+m.holder.num+'番へ','go'):btn('steal',icon('tackle')+'奪う','yellow',a.stopped))+
+   const direct=m.direct===a.id,steal=m.stealCost();
+   cmds(btn('move',icon('move')+price('移動','−1 / 歩'),'',a.stopped||!a.ap)+
+      (has?btn('pass',icon('pass')+price('パス','−1 / −2'),'go',a.stopped||!a.ap)+btn('shot',icon('shoot')+price('シュート',direct?'−2 / −3':'−3 / −4'),'yellow',a.stopped):
+       m.controlling?btn('auto',icon('run')+(m.runners.some(r=>r.id===a.id)?'走行解除':price('走り込み','予約 0')),'yellow',a.stopped||!a.ap)+btn('holder',icon('ball')+m.holder.num+'番へ','go'):btn('steal',icon('tackle')+price('奪う',steal?'−'+steal+(a.ap<steal?' AP不足':' → 残'+(a.ap-steal)):'−1 / −2'),'yellow',a.stopped))+
       btn('skills',icon('card')+'作戦')+btn('turn',icon('end')+'ターン終了','end'),true);
    const status=[m.runners.length?'走行予約 '+m.runners.map(r=>'#'+m.units[r.id].num).join(' '):'',a.ghost?'すり抜け':a.power?'ブレイカー':'',m.pair?'リターン':m.press?'ハイプレス':''].filter(Boolean).join(' / ');
-   assist.innerHTML=(m.history.length?undo:status?'<span class="ribbon">'+status+'</span>':'')+'<div class="right">'+goal+'</div>';
+   assist.innerHTML='<div class="right">'+(m.history.length?undo:status?'<span class="ribbon">'+status+'</span>':'')+goal+'</div>';
  }else if(s.mode==='move'){
-   const p=s.dest,c=p?.steps.length||0;
-   const remaining=a.ap-c;
-   assist.innerHTML='<div class="ribbon"><b>#'+a.num+'　'+a.ap+' → '+remaining+'</b>　'+(p?.risk?'迎撃注意':remaining>=2?'迎撃待機可':'迎撃不可')+'</div><div class="right">'+goal+'</div>';
-   cmds(back+undo+btn('step',icon('move')+'前へ1歩','go',!a.ap||a.stopped)+btn('run',icon('check')+(c?c+'歩進む':'移動決定'),'yellow',!c));
+   const p=s.dest,c=p?costPreview(m,{type:'move',dest:p}).steps:0;
+   assist.innerHTML='<div class="right">'+goal+'</div>';
+   cmds(back+undo+btn('step',icon('move')+price('前へ1歩','−1 / 歩'),'go',!a.ap||a.stopped)+btn('run',icon('check')+(c?c+'歩進む':'移動決定'),'yellow',!c));
  }else{
    const tr=s.tr,pass=s.mode==='pass';
-   const opt=(kind,name)=>btn('kind:'+kind,name,kind===s.kind?'pick':'');
+   const opt=(kind,name)=>{
+     const amount=(pass?m.trace(m.units[s.target],kind):m.shot(s.aim,kind)).cost;
+     return btn('kind:'+kind,price(name,'−'+amount+' AP'),kind===s.kind?'pick':'');
+   };
    const call=btn('kick',icon(pass?'pass':'shoot')+(pass?'蹴る':'打つ'),'yellow',!!tr.error);
    if(pass)cmds(back+btn('targets','<em>#'+m.units[s.target].num+'</em><span class="sub">パス先変更</span>','go')+opt('ground','ゴロ')+opt('lob','ロブ')+call);
    else cmds(back+opt('left','左カーブ')+opt('straight','直線')+opt('right','右カーブ')+call);
    const msg=tr.error||(tr.block==='save'?'GKの守備範囲':tr.block==='cut'?'カットの危険':pass?'パスコースあり':'射線クリア');
    const slider='<div class="right">'+btn('left','左隅')+'<input type="range" min="-140" max="140" step="1" value="'+Math.round(s.aim*100)+'" aria-label="シュートの狙い">'+btn('right','右隅')+'</div>';
-   assist.innerHTML='<div class="ribbon"><b>'+a.ap+' − '+tr.cost+'</b>　<span id="prediction">'+msg+'</span></div>'+(pass?'<div class="right">'+btn('targets',icon('list')+'パス先')+'</div>':slider);
+   assist.innerHTML='<div class="ribbon"><span id="prediction">'+msg+'</span></div>'+(pass?'<div class="right">'+btn('targets',icon('list')+'パス先')+'</div>':slider);
  }
- view.resize();pulse();
+ view.resize();pulse();updateRadar();
 }
 function change(id){
  if(m.choose(id)){sound.play('select');look()}
@@ -126,7 +202,7 @@ function preview(redraw=true){
  s.tr=s.mode==='pass'?m.trace(m.units[s.target],s.kind):m.shot(s.aim,s.kind);
  if(redraw)ui();else{
   const tr=s.tr;$('prediction').textContent=tr.error||(tr.block==='save'?'GKの守備範囲':tr.block==='cut'?'カットの危険':'射線クリア');
-  deck.querySelector('[data-cmd="kick"]').disabled=!!tr.error;pulse();
+  deck.querySelector('[data-cmd="kick"]').disabled=!!tr.error;refreshPower();pulse();
  }
 }
 function step(side=0){
@@ -144,7 +220,7 @@ const list=items=>'<div class="list">'+items.join('')+'</div>';
 function menu(){
  dialog('試合メニュー','<h3>STAGE '+pad(m.stage+1)+'　'+m.spec.name+'</h3><p>'+m.spec.tip+'</p>'+
  row(btn('close','試合に戻る','yellow'),btn('restart','やり直す'))+
- row(btn('team','選手一覧'),btn('help','遊び方'))+
+ row(btn('map','全体マップ','go'),btn('team','選手一覧'),btn('help','遊び方'))+
  row(btn('config','装備とカード'),btn('stages','ステージ選択'))+
  row(btn('sound','サウンド '+(prefs.sound?'ON':'OFF')),btn('slow','回避 '+(prefs.slow?'ゆっくり':'標準'))),'BREAKLINE');
 }
@@ -155,20 +231,22 @@ function stages(){
 function help(){
  dialog('遊び方','<h3>'+m.spec.name+'</h3><p>'+m.spec.tip+'</p><h3>1点先取 ・ '+m.spec.limit+'ターン以内</h3>'+
  '<p>ピッチをドラッグして見回します。「正面」でゴールの方を向きます。下の顔か「全11人」で選手を交代。味方を直接タップすると、ボールを持っている時はパスの準備、持っていない時は視点変更です。</p>'+
- '<h3>走る、蹴る、温存する</h3><p>黄枠の選手が操作中。顔の下の目盛りが残りエネルギー。移動は1マス1、ゴロ1、ロブ2、直線シュート3、カーブ4。受けてすぐならシュートが1安くなり、射程も延びます。赤い帯は相手GKの守備範囲です。</p>'+
+ '<h3>マップで作戦を立てる</h3><p>右上の「マップ」または小さなピッチを押すと全員の位置が見えます。青は味方、赤は相手、白はボール。味方を選び、空きマスに触れると経路を下見できます。「進む」を押すまでAPは減りません。</p>'+
+ '<p>「迎撃範囲」は選んだ味方の担当範囲。敵の赤い斜線に入るとプレスが来ます。「敵の狙い」は現在の配置から予測したものです。敵をタップして個別の役割も確認できます。</p>'+
+ '<h3>走る、蹴る、温存する</h3><p>黄枠の選手が操作中。顔の下の目盛りが残り行動量（AP）。予測欄の斜線は消費分、緑は回復分です。回避は成功時の数値です。移動は1マス1、ゴロ1、ロブ2、直線シュート3、カーブ4。受けてすぐならシュートが1安くなり、射程も延びます。赤い帯は相手GKの守備範囲です。</p>'+
  '<p>「移動」でマスをタップして確認し、もう一度タップで実行。「前へ1歩」は今の向きに最も近い縦横の方向です。移動だけなら「1歩戻す」で回復。緑の補給で＋3。補給・迎撃・キック・作戦で移動が確定します。</p>'+
- '<h3>壁、迎撃、カウンター</h3><p>低い壁はロブで越せます。高い壁の陰の敵は見えません。赤いマスは見える相手の迎撃範囲。プレスされたら赤い的をタップして回避（1消費、各選手1ターンに1回）。メニューで制限時間を延ばせます。</p>'+
+ '<h3>壁、迎撃、カウンター</h3><p>低い壁はロブで越せます。肩越しの視点では高い壁の陰の敵は見えません。全体マップには壁の向こうも含めて全員の位置と迎撃範囲が出ます。プレスされたら赤い的をタップして回避（1消費、各選手1ターンに1回）。メニューで制限時間を延ばせます。</p>'+
  '<p>敵の方を向き、2以上残してターン終了。射程内で敵が動くと自動で迎撃します。奪われても隣まで走れば奪い返せます。背後からは1、正面は2消費です。</p>'+
  '<h3>作戦</h3><p>各選手の固有技は1試合に1回。カードは全員で待ち時間を共有。ボールを持たない味方を選び、進む方を向いて「走り込み」を押すと、次のパス成功で最大3歩進みます。2人まで予約でき、壁に当たると自動で方向転換。受け手に選んだ選手は走りません。ターン終了やロストで予約解除。カード「リターン」でパスを出した選手も別に走ります。装備とカード順は試合メニューから変更できます。</p>'+
- '<p>キーボードはWASDで移動、左右キーで方向転換、Pでパス、Fでシュート、Escで戻る。</p>'+row(btn('close','ピッチへ','yellow')),'GUIDE');
+ '<p>キーボードはMでマップ、WASDで移動、左右キーで方向転換、Pでパス、Fでシュート、Escで戻る。</p>'+row(btn('close','ピッチへ','yellow')),'GUIDE');
 }
 function lineup(pass=false){
  const a=m.active;
  const choices=(pass?nearby():m.blues).map(q=>{
-   let label=q.stopped?'行動不能':q.ap+'/'+q.max+'　'+(q===m.holder?'ボール':q.skill);
+   let label=q.stopped?'行動不能':'AP '+q.ap+'/'+q.max+'　'+(q===m.holder?'ボール':q.skill);
    if(pass){
     const ground=m.trace(q),lob=m.trace(q,'lob');
-    label=q.stopped?'行動不能':(!ground.error&&!ground.block?'ゴロ可':!lob.error&&!lob.block?'ロブ可':ground.error||'カット注意')+' ・ '+dist(a,q).toFixed(1);
+    label=q.stopped?'行動不能':(!ground.error&&!ground.block?'ゴロ可':!lob.error&&!lob.block?'ロブ可':ground.error||'カット注意')+' ・ 受手AP '+q.ap;
    }
    return btn((pass?'passTo:':'unit:')+q.id,portrait(q.id)+'<span><b>'+q.num+' '+q.role+'</b> '+q.name+'<small>'+label+'</small></span>',q===a?'current':'',pass&&q.stopped);
  });
@@ -177,10 +255,10 @@ function lineup(pass=false){
 function tactics(){
  const a=m.active;
  dialog('作戦　#'+a.num+' '+a.name,
- '<p>残り <strong>'+a.ap+' / '+a.max+'</strong>　毎ターン＋'+a.regen+'　迎撃射程 '+a.range+'</p>'+
- btn('skill',portrait(a.id)+'<span>'+a.skill+'　'+(a.used?'使用済み':'試合に1回')+'<small>'+a.desc+'</small></span>','card',a.used||a.stopped)+
+ '<p>残りAP <strong>'+a.ap+' / '+a.max+'</strong>　毎ターン＋'+a.regen+'　迎撃射程 '+a.range+'</p>'+
+ btn('skill',portrait(a.id)+'<span>'+a.skill+'　'+(a.used?'使用済み':'試合に1回')+'<small>'+a.desc+'</small>'+apInfo(costPreview(m,{type:'skill'}),a)+'</span>','card',a.used||a.stopped)+
  '<h3>戦術カード '+(m.cool?'　あと'+m.cool+'ターン':'')+'</h3>'+
- m.hand.map(i=>{const card=cards[i];return btn('card:'+i,'<b>−'+card.cost+'</b><span>'+card.name+'　待ち'+card.wait+'ターン<small>'+card.desc+'</small></span>','card',!!m.cool||a.ap<card.cost||a.stopped)}).join('')+
+ m.hand.map(i=>{const card=cards[i],r=costPreview(m,{type:'card',id:i});return btn('card:'+i,'<span>'+card.name+'　待ち'+card.wait+'ターン<small>'+card.desc+'</small>'+apInfo(r,a)+(i===5?'<small>味方'+r.extras.length+'人に計＋'+r.teamGain+' AP</small>':'')+'</span>','card',!!m.cool||a.ap<card.cost||a.stopped)}).join('')+
  '<p>使用後、山札の末尾へ。次は「'+cards[m.deck[3]].name+'」。</p>','PLAY');
 }
 function config(scroll=0){
@@ -201,9 +279,16 @@ function results(){
  row(btn('restart','再挑戦',win?'':'yellow'),btn('stages','試合一覧'),win&&n<5?btn('stage:'+(n+1),'次の試合','yellow'):''),
  'STAGE '+pad(n+1),true);
 }
+function runOrder(){
+ const a=m.active;
+ if(m.runners.some(r=>r.id===a.id))return handle('reserve');
+ if(m.runners.length>=2)return toast('走り込みは2人まで');
+ const r=costPreview(m,{type:'run'});
+ dialog('走り込みの予約','<p>予約の消費は0。次のパスが通ると、#'+a.num+' が今の向きに最大3歩走ります。</p>'+powerBox(r,a,'予測')+'<p>現在の配置での見込みです。位置が変われば経路と消費も変わります。受け手になった場合は走りません。</p>'+row(btn('close','戻る'),btn('reserve','予約する','yellow')),'RUN');
+}
 function confirmTurn(){
  const n=m.blues.filter(q=>!q.stopped&&q.ap>=2&&!q.fired).length;
- dialog('ターン終了','<p>'+ (m.turn===m.spec.limit?'最終ターンです。得点なしで終えると敗北です。':'迎撃できる選手は'+n+'人。敵の進路を向き、2以上残した選手が自動で反応します。')+'</p>'+row(btn('close','戻る'),btn('end','終了する','yellow')),'TURN '+pad(m.turn));
+ dialog('ターン終了','<p>'+ (m.turn===m.spec.limit?'最終ターンです。得点なしで終えると敗北です。':'迎撃できる選手は'+n+'人。敵の進路を向き、2以上残した選手が自動で反応します。')+'</p>'+row(btn('close','戻る'),btn('map','全体マップ','go'),btn('end','終了する','yellow')),'TURN '+pad(m.turn));
 }
 function clock(ms){
  return new Promise(resolve=>{
@@ -213,12 +298,17 @@ function clock(ms){
 async function animate(e){
  s.event=e;s.progress=0;
  const q=m.units[e.id],n=q?.num;
+ if(m.phase==='red'&&e.type!=='turn'&&$('intent')){
+   const rival=e.type==='guard'?m.units[e.enemy]:q;
+   const description=e.intent||({guard:'迎撃を受けた',take:e.why==='guard'?'ボールを奪還':'ボール奪取'})[e.type]||'守備';
+   const to=m.units[e.targetId??e.to];
+   $('intent').innerHTML=portrait(rival?.model??11)+'<span><small>'+(rival?.id<11?'味方':'相手')+' #'+rival?.num+'　'+rival?.name+'</small>'+description+(to?'　→ #'+to.num:'')+'</span>';
+ }
  const show=(msg,ms)=>{toast(msg,ms);return clock(ms)};
  switch(e.type){
  case 'move':{
-   if(e.id<11)sound.play('move');
-   const seen=e.id<11||m.sees(m.active,q);
-   return clock(seen?e.id<11?205:172:40);
+   sound.play('move');
+   return clock(e.id<11?205:m.reds.length>=6?220:272);
  }
  case 'run':return show(n+'番が走り込む！',430);
  case 'duel':{
@@ -231,6 +321,7 @@ async function animate(e){
  case 'stop':sound.play('tackle');return show(n+'番が足止めされた',740);
  case 'battery':sound.play('battery');return show('補給 ＋3',510);
  case 'guard':m.selected=e.id;sound.play('guard');return show(n+'番が迎撃！',640);
+ case 'redPass':case 'redShot':sound.play(e.shot?'volley':'kick');return clock(560+65*e.distance);
  case 'kick':sound.play(e.shot&&e.volley?'volley':'kick');return clock(380+e.distance*73);
  case 'receive':sound.play('receive');return show('#'+n+'　パス成功',350);
  case 'take':{
@@ -260,7 +351,7 @@ async function play(events,moving=false){
 function frame(now){
  requestAnimationFrame(frame);
  if(document.hidden)return;
- if(panel.open&&frameAt)return;
+ if((panel.open||board.open)&&frameAt)return;
  const t=s.timer;
  if(t){
   const dt=clamp(now-t.last,0,s.duel?100:175);
@@ -269,14 +360,15 @@ function frame(now){
   if(s.duel)s.duel.start=now-t.elapsed;
  }
  if(now-frameAt<(t||now-lastInput<650?16:54)&&frameAt)return;
- frameAt=now;view.draw(m,s,now);
+ frameAt=now;view.draw(m,s,now);if(m.phase==='red')updateRadar();
  if(t&&s.progress===1){s.timer=null;t.resolve()}
 }
 function handle(action){
  const [cmd,arg]=action.split(':'),id=Number(arg),a=m.active;
- if(s.busy){if(cmd==='skip')s.fast=true;return}
+ if(s.busy){if(cmd==='skip'){s.fast=!s.fast;const b=deck.querySelector('[data-cmd="skip"]');if(b)b.innerHTML=icon('run')+(s.fast?'通常速度':'早送り')}return}
  sound.unlock();
  if(cmd==='close'){panel.close();return}
+ if(cmd==='map'){if(panel.open)panel.close();launchBoard();return}
  const simple={help,menu,stages,config:()=>config(),team:()=>lineup(),targets:()=>lineup(true),turn:confirmTurn,skills:tactics};
  if(simple[cmd]){simple[cmd]();return}
  if(cmd==='sound'){prefs.sound=!prefs.sound;sound.enable(prefs.sound);save();menu();return}
@@ -294,7 +386,8 @@ function handle(action){
  switch(cmd){
  case 'unit':change(id);break;
  case 'holder':change(m.owner);break;
- case 'auto':{
+ case 'auto':return runOrder();
+ case 'reserve':{
    if(!m.orderRun()){toast('走り込みは2人まで');break}
    const r=m.runners.find(r=>r.id===a.id);
    toast(r?'次のパスで'+(r.dx?(r.dx===1?'右へ':'左へ'):(r.dz===1?'後方へ':'前方へ'))+'最大3歩':'走り込み解除',1400);
@@ -327,6 +420,7 @@ document.addEventListener('click',e=>{
  if(b&&!b.disabled)handle(b.dataset.cmd);
 });
 panel.addEventListener('cancel',e=>{if(panel.dataset.lock==='true')e.preventDefault()});
+board.addEventListener('close',pulse);
 panel.addEventListener('close',()=>{pulse();if(m.outcome&&!panel.open)results()});
 assist.addEventListener('input',e=>{if(e.target.tagName==='INPUT'){s.aim=e.target.value/100;preview(false)}});
 field.addEventListener('pointerdown',e=>{
@@ -378,8 +472,9 @@ field.addEventListener('pointerup',e=>{
  }else if(s.mode==='look')toast('ドラッグで見回す ・ 移動でマス表示',1050);
 });
 window.addEventListener('keydown',e=>{
- if(panel.open||s.busy||e.metaKey||e.altKey||e.ctrlKey||e.target.tagName==='INPUT')return;
+ if(panel.open||board.open||s.busy||e.metaKey||e.altKey||e.ctrlKey||e.target.tagName==='INPUT')return;
  const k=e.key.toLowerCase();
+ if(k==='m'){e.preventDefault();handle('map');return}
  if(k==='escape'){s.mode==='look'?menu():look();return}
  if(k==='enter'&&s.tr&&!s.tr.error){e.preventDefault();handle('kick');return}
  if(s.mode==='shot'||s.mode==='pass')return;
@@ -392,6 +487,7 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('resize',()=>{view.resize();pulse()});
 new ResizeObserver(()=>{view.resize();pulse()}).observe(field);
+new ResizeObserver(updateRadar).observe(radar);
 document.addEventListener('visibilitychange',()=>{if(s.timer)s.timer.last=performance.now();pulse()});
 start(prefs.stage);
 requestAnimationFrame(frame);
