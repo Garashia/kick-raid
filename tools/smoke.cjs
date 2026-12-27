@@ -22,10 +22,30 @@ const cpu=!process.argv.includes('--webgl');
    await p.goto(process.env.BASE_URL||'http://127.0.0.1:8080/');
    await wait('pass');
    if((await text('.turn')).includes('07'))await load(0);
+   // A path through the first defender's arc should show the cost of a
+   // successful dodge. Inspecting a defender or cancelling must be free.
+   const cell=async(x,z)=>{
+     const rect=await p.locator('#mapField').boundingBox();
+     await p.touchscreen.tap(rect.x+(x+8.8)*rect.width/17.6,rect.y+(z+1.25)*rect.height/26.5);
+   };
+   await tap('map');await cell(0,5);
+   assert.match(await text('#mapIntel'),/6.*−3.*回避−1.*→ 2.*迎撃可/s);
+   await tap('mapLayer:plans');await cell(0,4);
+   assert.match(await text('#mapIntel'),/プレス/);
+   await tap('mapFocus','mapLayer:watch','mapZoom','mapZoom');
+   await cell(-2,6);await tap('mapPass');
+   assert.match(await text('#charge'),/ロブ.*6.*−2.*→ 4/);
+   await tap('back');
+   await p.keyboard.press('m');await wait('mapClose');
+   await p.keyboard.press('m');await p.locator('#board').waitFor({state:'hidden'});
+   assert.match(await text('#charge'),/AP 6 \/ 6/);
+   await tap('map');await cell(0,7);await tap('mapMove');await wait('undo');
+   await tap('undo','back');
+   console.log('Board, threat preview, AP, lob selection and move OK');
    await tap('team');
    assert.equal(await p.locator('#panel .list button').count(),11);
    await tap('unit:10');await snap('keeper');
-   await tap('team','unit:2','auto','holder');
+   await tap('team','unit:2','auto','reserve','holder');
    assert.match(await text('#assist'),/#4/);
    await tap('pass');
    assert.equal(await pick('kick').isEnabled(),false);
@@ -65,6 +85,10 @@ const cpu=!process.argv.includes('--webgl');
        return r.left<0||r.right>innerWidth+.1||r.bottom>innerHeight+.1||b.scrollWidth>b.clientWidth+4;
      }).map(b=>b.dataset.cmd));
      if(overflow.length)failures.push([width,...overflow]);
+     assert.ok(await p.evaluate(()=>{
+       const r=document.querySelector('#radar');
+       return r.children[0].clientWidth<=r.clientWidth+1&&r.children[0].clientHeight<=r.clientHeight+1;
+     }),'The radar must fit after rotation');
    }
    assert.deepEqual(failures,[]);
    console.log('No browser or layout errors');

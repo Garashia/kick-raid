@@ -1,4 +1,4 @@
-import {key,pi,delta,clamp,bearing} from './game.js';
+import {pi,delta,clamp,bearing} from './game.js?v=12';
 const yellow='#ffdf45',red='#ff475b',cyan='#5bfbff',ink='#08162c';
 const face='"BL", Impact, sans-serif';
 export function drawHUD(v,m,s,now){
@@ -38,6 +38,62 @@ export function drawHUD(v,m,s,now){
  c.lineJoin='round';c.lineCap='round';c.textAlign='center';c.textBaseline='middle';
  const moving=s.mode==='move'&&!s.busy;
  v.targets=[];
+ if(v.highlight){
+   const {mark,other}=v.highlight,e=s.event,k=s.progress;
+   const guide=(p,text,color)=>{
+     const head=P(p,1.37);
+     if(!onscreen(head)||head.y<42)return;
+     c.font='900 '+Math.round(14*unit)+'px sans-serif';
+     const width=c.measureText(text).width+19;
+     c.save();c.translate(clamp(head.x,width*.5+6,w-width*.5-6),head.y);
+     c.fillStyle=ink;c.fillRect(-width*.5,-13*unit,width,24*unit);
+     c.fillStyle=color;c.fillRect(-width*.5,11*unit,width,3);
+     c.fillText(text,0,-unit);
+     line([{x:-5,y:11*unit},{x:5,y:11*unit},{x:0,y:11*unit+8}],color,0,color,true);
+     c.restore();
+   };
+   if(e.type==='move'){
+     const feet=P(mark,.035),start=P(e.from,.035);
+     const dx=feet.x-start.x,dy=feet.y-start.y;
+     const length=Math.max(1,Math.hypot(dx,dy));
+     const width=clamp(Math.abs(feet.y-P(mark,1).y)*.45,14,92);
+     // Short paired streaks and turf kicked up at each footfall.
+     c.save();
+     c.translate(feet.x,feet.y);c.rotate(Math.atan2(dy,dx));
+     c.globalAlpha=.85*Math.sin(pi*k);
+     for(const side of [-1,1]){
+       line([{x:-length-width*.28,y:side*width*.39},{x:-width*.38,y:side*width*.4},
+         {x:-width*.43,y:side*width*.28}],red,0,red,true);
+       for(let j=0;j<5;j++){
+         c.fillStyle=['#f9f590','#69e8bf','#dcffcf'][j%3];
+         c.fillRect(-length*j*.17-width*.57,width*side*(.23+.47*Math.abs(Math.sin(j*2+k))),unit*(2+j),unit*2);
+       }
+     }
+     c.restore();
+     guide(mark,'#'+mark.num+'  '+(e.intent||'移動'),red);
+   }else if(e.type==='redPass'||e.type==='redShot'){
+     const p=P(v.ball);
+     if(k>.13&&onscreen(p)){
+       const i=Math.floor((k-.13)/.87*(e.points.length-1));
+       const pts=e.points.slice(Math.max(1,i-14),i+1).map(q=>P(q)).filter(q=>q.d>.3);
+       pts.push(p);
+       const radius=clamp(Math.abs(P(v.ball,v.ball.y+.24).y-p.y),6,72);
+       c.save();c.beginPath();c.rect(0,0,w,h);c.arc(p.x,p.y,radius,0,2*pi);c.clip('evenodd');
+       for(let j=1;j<pts.length;j++){
+         const f=j/pts.length;
+         c.globalAlpha=f;
+         line([pts[j-1],pts[j]],red,unit*(4+10*f));
+         line([pts[j-1],pts[j]],yellow,unit*6*f);
+       }
+       c.restore();
+       dot(p,radius,null,2.1*unit,yellow);
+     }
+     if(k<.5)guide(mark,'#'+mark.num+'  '+e.intent,red);
+     else if(other)guide(other,'#'+other.num+'  受け手',red);
+   }else if(e.type==='guard'||e.type==='take'){
+     guide(mark,'#'+mark.num+'  '+(e.type==='guard'?'迎撃':'奪取'),mark.id<11?cyan:red);
+   }
+ }
  if(moving){
    if(s.dest){
      let pts=[a,...s.dest.steps].map(p=>P(p,.046)).filter(p=>p.d>.15);
@@ -45,7 +101,7 @@ export function drawHUD(v,m,s,now){
    }
  }
  const edges=new Set();
- for(const p of players){
+ if(!v.highlight)for(const p of players){
    if(p.id===a.id||p.id===30)continue;
    const pt=P(p,1.25),body=P(p,.61),ally=p.id<11;
    if(pt.d<=.15||pt.d>12&&!s.tr)continue;
@@ -100,7 +156,19 @@ export function drawHUD(v,m,s,now){
    txt(d,'TAP!','white','italic 31px '+face);
  }
  const e=s.event;
- if(e&&['goal','guard','evade','skill','take','battery','stop'].includes(e.type)){
+ if(v.impact&&s.progress>.31&&s.progress<.8){
+   const p=P(v.impact,.39),f=(s.progress-.31)/.49;
+   if(onscreen(p)){
+     c.save();c.translate(p.x,p.y);c.globalAlpha=1-f*f;
+     for(let i=0;i<18;i++){
+       const length=unit*(28+Math.sin(i*4.2)*13+28*f);
+       c.rotate(pi/9);
+       line([{x:44*unit*f,y:-6*(1-f)},{x:length,y:0},{x:44*unit*f,y:6*(1-f)}],yellow,0,i%2?'#fff2be':yellow,true);
+     }
+     c.restore();
+   }
+ }
+ if(e&&!v.impact&&['goal','guard','evade','skill','take','battery','stop'].includes(e.type)){
    const pt=P(players.find(p=>p.id===e.id)||a,.78);
    if(e.type==='goal'){pt.x=w*.5;pt.y=h*.4}
    const r=e.type==='goal'?Math.max(w,h):Math.min(w,h)*.38;

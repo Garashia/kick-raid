@@ -277,7 +277,7 @@ export function createCPU(canvas){
   function sprite(p,time,active){
     const ball=p.id==null;
     const {id,x,z,y=0,run=0,kick=0,hit=0}=p;
-    const beat=ball?0:Math.sin(time*12+id*.67);
+    const beat=ball?0:Math.sin((p.gait??time)*12+(p.model??id)*.67);
     const center=eye(x,y+(ball?0:.55+.019*run*beat*beat+.08*kick+.006*Math.sin(time*3+id)),z);
     if(center[2]<.2)return;
     const [u,v,q]=screen(center),size=fy*1.6*q;
@@ -292,7 +292,8 @@ export function createCPU(canvas){
       tile=hero((model%2)*3+col-3,Math.floor(model/2)*3+pose);
     }else tile=atlas(col,ball?57:model*3+pose);
     const end=tile.w-1.001;
-    const roll=ball?(p.rot||0):.22*hit-.185*kick+.03*beat*run,C=Math.cos(roll)*size*.5,S=Math.sin(roll)*size*.5;
+    const roll=ball?(p.rot||0):.22*hit-.185*kick+.03*beat*run-(p.bank||0)*.82*Math.cos(angle)+(p.lean||0)*Math.sin(angle);
+    const C=Math.cos(roll)*size*.5,S=Math.sin(roll)*size*.5;
     const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[
       u+a*C-b*S,v+a*S+b*C,q,(a>0?end:0)*q,(b>0?end:0)*q]);
     paint(tile,corners,false,0,(hit*150)|0);
