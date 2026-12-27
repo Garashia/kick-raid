@@ -1,6 +1,7 @@
 import {pi,delta,clamp,bearing} from './game.js?v=12';
 const yellow='#ffdf45',red='#ff475b',cyan='#5bfbff',ink='#08162c';
 const face='"BL", Impact, sans-serif';
+const reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 export function drawHUD(v,m,s,now){
  const {ctx:c,w,h,players,ang}=v,a=m.active,time=now*.001;
  const unit=clamp(Math.min(h/515,w/690),.78,1.22),size=Math.round(19*unit);
@@ -97,7 +98,9 @@ export function drawHUD(v,m,s,now){
  if(moving){
    if(s.dest){
      let pts=[a,...s.dest.steps].map(p=>P(p,.046)).filter(p=>p.d>.15);
-     c.setLineDash([5,9]);line(pts,yellow,4);c.setLineDash([]);
+     c.save();c.setLineDash([5,9]);
+     if(!reduceMotion?.matches)c.lineDashOffset=-(time*21%14);
+     line(pts,yellow,4);c.restore();
    }
  }
  const edges=new Set();
@@ -133,6 +136,12 @@ export function drawHUD(v,m,s,now){
    if(pts.length>1){
      line(pts,ink,6*unit);line(pts,color,3.7*unit);
      for(let i=1;i<pts.length;i+=4)dot(pts[i],2.25*unit,'white');
+     // Only trace the displayed portion. Never travel past a planned interception.
+     if(s.tr&&!tr.error&&!reduceMotion?.matches){
+       const t=(time%1.6)/1.6*(pts.length-1),i=Math.floor(t);
+       const p=pts[i],q=pts[i+1];
+       dot({x:p.x+(q.x-p.x)*(t-i),y:p.y+(q.y-p.y)*(t-i)},5*unit,'white',1.7*unit,ink);
+     }
      if(tr.block){const p=pts.at(-1);dot(p,14,red,2);txt(p,'×','white','900 21px sans-serif')}
    }
    if(tr.shot&&s.tr){

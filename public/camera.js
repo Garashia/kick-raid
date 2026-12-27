@@ -3,7 +3,7 @@ import {buildArena} from './arena.js';
 import {makeUnit,makeBall} from './units.js';
 import {panel,marking} from './panels.js';
 import {pi,clamp,dist,delta,bearing} from './game.js?v=12';
-import {drawHUD} from './hud.js?v=12';
+import {drawHUD} from './hud.js?v=13';
 const mix=(a,b,k)=>a+(b-a)*k;
 const smooth=t=>(t=clamp(t,0,1),t*t*(3-2*t));
 const between=(p,q,k)=>({x:mix(p.x,q.x,k),z:mix(p.z,q.z,k),y:mix(p.y||0,q.y||0,k)});

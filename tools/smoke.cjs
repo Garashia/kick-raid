@@ -22,6 +22,33 @@ const cpu=!process.argv.includes('--webgl');
    await p.goto(process.env.BASE_URL||'http://127.0.0.1:8080/');
    await wait('pass');
    if((await text('.turn')).includes('07'))await load(0);
+   // Paging never selects the player under the finger or moves the camera.
+   const visibleXI=()=>p.locator('.players .player').evaluateAll(bs=>bs.map(b=>Number(b.dataset.cmd.split(':')[1])));
+   const initialStatus=await text('#charge');
+   const team=[];
+   for(let i=0;i<4;i++){
+     team.push(...await visibleXI());
+     await tap('browse:1');
+     assert.equal(await text('#charge'),initialStatus);
+   }
+   assert.deepEqual(team,Array.from({length:11},(_,i)=>i));
+   assert.deepEqual(await visibleXI(),[0,1,2]);
+   await tap('browse:-1');
+   assert.deepEqual(await visibleXI(),[9,10]);
+   await tap('unit:10');
+   assert.match(await text('#charge'),/#1 マモル/);
+   await tap('holder');
+   assert.deepEqual(await visibleXI(),[0,1,2]);
+   const touch=await p.context().newCDPSession(p);
+   const track=await p.locator('.squadWindow').boundingBox();
+   for(const [type,u] of [['touchStart',.8],['touchMove',.2],['touchEnd',0]]){
+     await touch.send('Input.dispatchTouchEvent',{type,touchPoints:u?[{x:track.x+track.width*u,y:track.y+track.height*.5}]:[]});
+   }
+   await touch.detach();
+   assert.deepEqual(await visibleXI(),[3,4,5]);
+   assert.equal(await text('#charge'),initialStatus);
+   await tap('browse:-1');
+   console.log('All 11 players, wraparound, selection and touch swipe OK');
    // A path through the first defender's arc should show the cost of a
    // successful dodge. Inspecting a defender or cancelling must be free.
    const cell=async(x,z)=>{
@@ -30,12 +57,33 @@ const cpu=!process.argv.includes('--webgl');
    };
    await tap('map');await cell(0,5);
    assert.match(await text('#mapIntel'),/6.*−3.*回避−1.*→ 2.*迎撃可/s);
+   assert.equal(await p.locator('#mapIntel .apBars .out').count(),4);
    await tap('mapLayer:plans');await cell(0,4);
    assert.match(await text('#mapIntel'),/プレス/);
    await tap('mapFocus','mapLayer:watch','mapZoom','mapZoom');
    await cell(-2,6);await tap('mapPass');
    assert.match(await text('#charge'),/ロブ.*6.*−2.*→ 4/);
-   await tap('back');
+   // Inspect all segments on the same animation frame, independently of FPS.
+   const checkSpend=async(cost,reduced=false)=>{
+     const result=await p.locator('#charge').evaluate(async root=>{
+       const bars=[...root.querySelectorAll('.apBars i')];
+       const animations=root.getAnimations({subtree:true});
+       await Promise.all(animations.map(a=>a.ready));
+       return {
+         cells:bars.map(b=>b.className),
+         animated:animations.map(a=>bars.indexOf(a.effect.target)),
+         phases:new Set(animations.map(a=>a.effect.getComputedTiming().progress)).size
+       };
+     });
+     const cells=Array(6).fill('on').fill('out',6-cost);
+     assert.deepEqual(result.cells,cells);
+     assert.deepEqual(result.animated,reduced?[]:cells.flatMap((v,i)=>v==='out'?[i]:[]));
+     assert.equal(result.phases,reduced?0:1);
+   };
+   await checkSpend(2);
+   await p.emulateMedia({reducedMotion:'reduce'});await checkSpend(2,true);
+   await p.emulateMedia({reducedMotion:'no-preference'});
+   await tap('back','move');await checkSpend(1);await tap('back');
    await p.keyboard.press('m');await wait('mapClose');
    await p.keyboard.press('m');await p.locator('#board').waitFor({state:'hidden'});
    assert.match(await text('#charge'),/AP 6 \/ 6/);
