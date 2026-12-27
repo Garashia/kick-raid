@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#10183e">
+<meta name="description" content="自走する3人の選手に指でルートを描き、守備ロボを叩いて道を切り開こう。ロブとカーブでゴールを奪う3Dサッカー戦術アクション。">
+<title>KICK RAID ｜ キックレイド</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="preload" href="./barlow.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body class="menu">
+<canvas id="pitch" aria-label="3D サッカーピッチ"></canvas>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="tint"></div>
+<main id="home">
+  <div class="brand"><img src="./logo.svg" alt="KICK RAID"><div class="kana">キックレイド</div></div>
+  <div class="homeButtons">
+    <button id="start" class="action prime"><span></span></button>
+    <div class="sides">
+      <button id="guide" class="action minor"><span></span></button>
+      <button id="select" class="action minor"><span></span></button>
+    </div>
+  </div>
+</main>
+<section id="hud" hidden>
+  <div id="score">
+    <div class="stageInfo"><b id="stageNo"></b><small id="stageName"></small></div>
+    <div id="clock"></div>
+    <div class="goalInfo"><div id="goals"></div><small id="hearts"></small></div>
+  </div>
+  <div id="status"></div><div id="mission"></div><button id="cards" class="slate"></button>
+  <div id="dock">
+    <div id="hint"></div>
+    <div id="planBtns">
+      <button class="slate" id="preset"></button>
+      <button class="action prime" id="kick"><span></span></button>
+    </div>
+    <div id="playBtns" hidden>
+      <button id="regroup" class="slate"></button>
+      <div id="passBtns"></div>
+      <button id="shoot" class="action prime"><span></span></button>
+    </div>
+  </div>
+</section>
+<div id="tools">
+  <button class="round" id="sound" aria-label="サウンド切替"></button>
+  <button class="round" id="expand" aria-label="全画面切替"></button>
+  <button class="round" id="pause" aria-label="ポーズ" hidden></button>
+</div>
+<div id="toast" role="status"></div>
+<div id="banner" hidden></div>
+<div id="layer" hidden><div id="sheet" role="dialog" aria-modal="true" aria-labelledby="panelTitle"></div></div>
+<div id="load"><img src="./icon.svg" alt="">KICK RAID<div><i></i></div></div>
+<script type="module" src="./app.js"></script>
+</body></html>
